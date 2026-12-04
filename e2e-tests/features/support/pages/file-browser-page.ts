@@ -33,11 +33,13 @@ export class FileBrowserPage {
    */
   async upload(fixture: string, as: string) {
     const extension = fixture.split('.').pop()!;
+    const uploaded = this.page.waitForResponse((r) => /filebrowser\/+upload/i.test(r.url()));
     await this.page.locator('input[type=file].file-input-field').setInputFiles({
       name: as,
       mimeType: MIME[extension] ?? 'application/octet-stream',
       buffer: readFileSync(join(FIXTURES, fixture)),
     });
+    expect((await uploaded).status(), 'the upload succeeds').toBe(200);
     // The list shows 25 files per page, so the new file is looked up with the filter.
     await this.filter(as);
     await expect(this.link(as)).toBeVisible();
@@ -56,8 +58,19 @@ export class FileBrowserPage {
     return (await this.page.locator('tbody tr td.var-width a').allInnerTexts()).map((n) => n.trim());
   }
 
+  /**
+   * Masa reloads the list 500 ms after the filter changes, and that reload closes any window
+   * that is open by then. So this waits for the reload (MASA-464).
+   */
   async filter(text: string) {
-    await this.page.getByPlaceholder('Type to filter').fill(text);
+    const box = this.page.getByPlaceholder('Type to filter');
+    if ((await box.inputValue()) === text) return;
+    const reloaded = this.page.waitForResponse(
+      (r) => /filebrowser\/+browse/i.test(r.url()) && new URL(r.url()).searchParams.get('filterResults') === (text || null),
+    );
+    await box.fill(text);
+    await reloaded;
+    await expect(this.page.locator('#spinner')).toHaveCount(0);
   }
 
   /** True when the (filtered) list shows an entry with exactly this name. Waits for the list to settle. */
@@ -124,20 +137,44 @@ export class FileBrowserPage {
 
   // ---- text files ------------------------------------------------------------------------
 
-  /** Opening a text file shows an editor for its content instead of a picture. */
+  /**
+   * Opening a text file shows an editor for its content instead of a picture. Waits for the
+   * file's `edit` request, so a still-visible editor from before cannot pass for the new one.
+   */
   async openTextFile(name: string) {
+    // While the list reloads Masa shows a spinner; a click then can get lost (MASA-464).
+    await expect(this.page.locator('#spinner')).toHaveCount(0);
+    const loaded = this.page.waitForResponse((r) => /filebrowser\/+edit\?/i.test(r.url()));
     await this.link(name).click();
-    await expect(this.page.getByRole('button', { name: 'Update' })).toBeVisible();
+    expect((await loaded).status()).toBe(200);
+    await expect(this.page.locator('textarea#contenteditfield')).toBeVisible();
   }
 
   async textContent(): Promise<string> {
-    return this.page.locator('textarea:visible').inputValue();
+    return this.page.locator('textarea#contenteditfield').inputValue();
   }
 
+  /**
+   * Update closes the editor at once, before the file is saved. Masa saves it afterwards and
+   * then reloads the list, which also closes any window opened meanwhile. So this waits for the
+   * `update` request and the reload after it (MASA-464: on the slower ACF the next step's
+   * click fell into that gap and the file did not open again).
+   */
   async replaceText(text: string) {
-    await this.page.locator('textarea:visible').fill(text);
+    await this.page.locator('textarea#contenteditfield').fill(text);
+    let saved = false;
+    const reloaded = this.page.waitForResponse((r) => {
+      if (/filebrowser\/+update/i.test(r.url())) {
+        expect(r.status(), 'the update request succeeds').toBe(200);
+        saved = true;
+        return false;
+      }
+      return saved && /filebrowser\/+browse/i.test(r.url());
+    });
     await this.page.getByRole('button', { name: 'Update' }).click();
+    await reloaded;
     await expect(this.page.getByRole('button', { name: 'Update' })).toBeHidden();
+    await expect(this.page.locator('#spinner')).toHaveCount(0);
   }
 
   // ---- image editor ---------------------------------------------------------------------
