@@ -38,11 +38,27 @@ export class LayoutManagerPage {
   /** Opens a page on the front end and switches on inline editing. */
   async startInlineEditing(title: string) {
     await this.page.goto(`/index.cfm/${slugOf(title)}/`);
+    // The Inline Edit link calls MuraInlineEditor, which Masa's front-end scripts define a moment
+    // after the toolbar shows. A click before that throws "MuraInlineEditor is not defined": the
+    // list still opens, but the drag and drop is never set up (MASA-463).
+    await this.page.waitForFunction(() => typeof (window as any).MuraInlineEditor !== 'undefined');
     await this.page.locator('li.dropdown:has(a:text-is("Inline Edit")) > a.dropdown-toggle').click();
     await this.page.getByText('Inline Edit', { exact: true }).first().click();
     await expect(this.page.getByText('Drag to Page:')).toBeVisible();
-    // The drag and drop behaviour is attached a moment after the list shows; it has no visible sign.
-    await this.page.waitForTimeout(2_500);
+    await this.waitUntilDraggable();
+  }
+
+  /**
+   * Masa attaches the drag and drop a moment after the list shows. It then sets `draggable="true"`
+   * on the items of the list and, in the same step, the drop handlers on the regions
+   * (`initLayoutManager()` in `admin/assets/js/layoutmanager.js`). A drag that starts before
+   * that does nothing (MASA-463). The list is loaded again after an object's settings close,
+   * so this is also checked before each drag.
+   */
+  private async waitUntilDraggable(label?: string) {
+    const items = this.page.locator('.mura-sidebar__objects-list__object-item');
+    const item = label ? items.and(this.page.locator(`[data-object=${objectId(label)}]`)) : items.first();
+    await expect(item, `${label ? `"${label}"` : 'the list of display objects'} can be dragged`).toHaveAttribute('draggable', 'true');
   }
 
   async offeredObjects(): Promise<string[]> {
@@ -59,29 +75,55 @@ export class LayoutManagerPage {
 
   /**
    * Drags a display object from the list into the main content region; with `above`,
-   * onto the top of that object, so it lands before it.
+   * onto the top of that object, so it lands before it. If the drag does not start, it is
+   * tried once more (MASA-463).
    */
   async addObject(label: string, options: { above?: string; keepSettingsOpen?: boolean } = {}) {
     const before = (await this.objects()).length;
+    for (let attempt = 1; !(await this.drag(label, options.above)); attempt++) {
+      expect(attempt, `the drag of "${label}" starts`).toBeLessThan(2);
+    }
+    await expect.poll(async () => (await this.objects()).length, { message: `"${label}" was dropped` }).toBe(before + 1);
+    if (!options.keepSettingsOpen) await this.closeConfigurator();
+  }
+
+  /**
+   * One drag from the list to the region. Whether the browser started a drag is seen from its
+   * `dragstart` event; without it the mouse is released before it reaches the region, so
+   * nothing is dropped, and false is returned.
+   */
+  private async drag(label: string, above?: string): Promise<boolean> {
+    await this.waitUntilDraggable(label);
     const item = this.page.locator(`.mura-sidebar__objects-list__object-item[data-object=${objectId(label)}]`);
     const from = (await item.boundingBox())!;
-    const target = options.above
-      ? this.page.locator(`${this.region} .mura-object[data-object=${objectId(options.above)}]`).first()
+    const target = above
+      ? this.page.locator(`${this.region} .mura-object[data-object=${objectId(above)}]`).first()
       : this.page.locator(this.region).first();
     const box = (await target.boundingBox())!;
     const x = box.x + box.width / 2;
-    const y = options.above ? box.y + 3 : box.y + box.height / 2;
+    const y = above ? box.y + 3 : box.y + box.height / 2;
 
+    await this.page.evaluate(() => {
+      const w = window as any;
+      w.__e2eDragStarted = false;
+      document.addEventListener('dragstart', () => (w.__e2eDragStarted = true), { capture: true, once: true });
+    });
     const mouse = this.page.mouse;
     await mouse.move(from.x + 20, from.y + 15);
     await mouse.down();
     await mouse.move(600, 500, { steps: 10 });
+    const started = await this.page
+      .waitForFunction(() => (window as any).__e2eDragStarted === true, null, { timeout: 2_000 })
+      .then(() => true, () => false);
+    if (!started) {
+      await mouse.up();
+      return false;
+    }
     await mouse.move(x, y, { steps: 15 });
     await this.page.waitForTimeout(600); // the drop zone highlights while hovering
     await mouse.move(x + 2, y + 1, { steps: 3 });
     await mouse.up();
-    await expect.poll(async () => (await this.objects()).length, { message: `"${label}" was dropped` }).toBe(before + 1);
-    if (!options.keepSettingsOpen) await this.closeConfigurator();
+    return true;
   }
 
   /** A dropped object opens its settings in the sidebar; closing them returns to the list. */
