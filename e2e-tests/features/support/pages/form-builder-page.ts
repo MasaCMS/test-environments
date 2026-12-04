@@ -106,9 +106,20 @@ export class FormBuilderPage {
     await this.type(this.page.locator('#mura-tb-fields-settings input[name=submitlabel]'), label);
   }
 
+  /**
+   * Opens the Basic panel of the sidebar. Not by its text: an open field editor has a "Basic"
+   * tab of its own, which comes first on the page. The panel toggles, so it is only clicked
+   * when closed.
+   */
+  private async openBasicPanel() {
+    const panel = this.page.locator('#panel-basic');
+    if (!(await panel.isVisible())) await this.page.locator('#heading-basic a').first().click();
+    await expect(panel).toBeVisible();
+  }
+
   /** The message that replaces the form after a submission. */
   async setConfirmationMessage(message: string) {
-    await this.page.getByText('Basic', { exact: true }).first().click();
+    await this.openBasicPanel();
     await this.page.locator('textarea[name=responseMessage]').fill(message);
   }
 
@@ -125,7 +136,7 @@ export class FormBuilderPage {
   }
 
   async setNotificationEmail(address: string) {
-    await this.page.getByText('Basic', { exact: true }).first().click();
+    await this.openBasicPanel();
     await this.page.locator('input[name=responseSendTo]').fill(address);
   }
 
