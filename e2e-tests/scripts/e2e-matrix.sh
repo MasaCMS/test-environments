@@ -26,6 +26,8 @@
 #   TAG             only scenarios with this tag (e.g. @admin, "@forms and not @wip")
 #   BROWSER         chromium (default), firefox or webkit
 #   HEADED=1        show the browser window (default: headless)
+#   SLOWMO          ms Playwright waits before each browser action, so tests run at
+#                   human speed (default: 500; 0 = full speed). See playwright.config.ts.
 #   SHOW_REPORT=1   open the HTML report in the browser when the run is done
 
 set -u

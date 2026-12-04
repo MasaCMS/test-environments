@@ -28,13 +28,20 @@ const browserDevices = {
 const browser = (process.env.BROWSER || 'chromium') as keyof typeof browserDevices;
 if (!(browser in browserDevices)) throw new Error(`BROWSER must be one of: ${Object.keys(browserDevices).join(', ')}`);
 
+// SLOWMO: milliseconds Playwright waits before every browser action, so the tests click and
+// type at about human speed. Masa does work after a click (saving, reloading a list) that a
+// person never races, but a full-speed test does (MASA-464). Default 500; SLOWMO=0 runs at
+// full speed. The test timeout grows with it, as a scenario has many actions.
+const slowMo = Number(process.env.SLOWMO || 500);
+if (!Number.isFinite(slowMo) || slowMo < 0) throw new Error('SLOWMO must be a number of milliseconds (0 or more)');
+
 export default defineConfig({
   outputDir: 'reports/local/evidence',
   // All tests share one CMS instance and its content tree: run serially.
   workers: 1,
   fullyParallel: false,
   retries: 0,
-  timeout: 60_000,
+  timeout: 60_000 + slowMo * 300,
   expect: { timeout: 15_000 },
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'reports/local/html' }]],
   globalSetup: './lib/global-setup.ts',
@@ -46,6 +53,7 @@ export default defineConfig({
     screenshot: evidence ? 'on' : 'only-on-failure',
     video: evidence ? 'on' : 'off',
     ignoreHTTPSErrors: true,
+    launchOptions: { slowMo },
   },
   projects: [
     { name: 'smoke', testDir: './smoke', use: { ...browserDevices[browser] } },
