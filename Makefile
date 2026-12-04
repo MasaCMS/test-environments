@@ -64,6 +64,7 @@ help: ## Show this help message
 	@echo "    LUCEE_VERSION=6.2|7.1|8.0|latest        - Lucee version (default: latest)"
 	@echo "    BROWSER=chromium|firefox|webkit         - browser engine (default: chromium)"
 	@echo "    HEADED=1                                - show the browser window (default: headless)"
+	@echo "    SLOWMO=500                              - ms pause before each browser action, human speed (default: 500; 0 = full speed)"
 	@echo "    SHOW_REPORT=1                           - open the HTML report in the browser when done"
 	@echo "    Example: make e2e ENGINE=lucee DB=mysql,postgres FEATURE=forms"
 	@echo "  make e2e-report                 - Open the last HTML report"
@@ -375,15 +376,15 @@ e2e:
 	@if [ -z "$(ENGINE)" ] || [ -z "$(DB)" ]; then \
 		echo "$(RED)Usage: make e2e ENGINE=lucee|boxlang|adobe DB=mysql|mariadb|postgres|mssql [FEATURE=forms,..] [TAG=@x]$(NC)"; exit 1; \
 	fi
-	@ENGINE=$(ENGINE) DB=$(DB) CF_VERSION=$(CF_VERSION) PROJECT=$(PROJECT) FEATURE=$(FEATURE) TAG='$(TAG)' BROWSER=$(BROWSER) HEADED=$(HEADED) SHOW_REPORT=$(SHOW_REPORT) EVIDENCE=$(EVIDENCE) e2e-tests/scripts/e2e-matrix.sh
+	@ENGINE=$(ENGINE) DB=$(DB) CF_VERSION=$(CF_VERSION) PROJECT=$(PROJECT) FEATURE=$(FEATURE) TAG='$(TAG)' BROWSER=$(BROWSER) HEADED=$(HEADED) SLOWMO=$(SLOWMO) SHOW_REPORT=$(SHOW_REPORT) EVIDENCE=$(EVIDENCE) e2e-tests/scripts/e2e-matrix.sh
 
 # ENGINE and/or DB optional: narrows the matrix; FULL=1 for every DB per engine.
 e2e-all:
-	@ENGINE=$(ENGINE) DB=$(DB) CF_VERSION=$(CF_VERSION) FULL=$(FULL) PROJECT=$(PROJECT) FEATURE=$(FEATURE) TAG='$(TAG)' BROWSER=$(BROWSER) HEADED=$(HEADED) SHOW_REPORT=$(SHOW_REPORT) EVIDENCE=$(EVIDENCE) e2e-tests/scripts/e2e-matrix.sh
+	@ENGINE=$(ENGINE) DB=$(DB) CF_VERSION=$(CF_VERSION) FULL=$(FULL) PROJECT=$(PROJECT) FEATURE=$(FEATURE) TAG='$(TAG)' BROWSER=$(BROWSER) HEADED=$(HEADED) SLOWMO=$(SLOWMO) SHOW_REPORT=$(SHOW_REPORT) EVIDENCE=$(EVIDENCE) e2e-tests/scripts/e2e-matrix.sh
 
 # Gherkin features only (PROJECT=smoke,features runs both).
 e2e-features:
-	@$(MAKE) e2e PROJECT=features ENGINE=$(ENGINE) DB=$(DB) CF_VERSION=$(CF_VERSION) FEATURE=$(FEATURE) TAG='$(TAG)' BROWSER=$(BROWSER) HEADED=$(HEADED) SHOW_REPORT=$(SHOW_REPORT)
+	@$(MAKE) e2e PROJECT=features ENGINE=$(ENGINE) DB=$(DB) CF_VERSION=$(CF_VERSION) FEATURE=$(FEATURE) TAG='$(TAG)' BROWSER=$(BROWSER) HEADED=$(HEADED) SLOWMO=$(SLOWMO) SHOW_REPORT=$(SHOW_REPORT)
 
 # Opens REPORT=<dir>, else reports/<ENGINE>-<DB>/html, else the most recent report.
 e2e-report:
