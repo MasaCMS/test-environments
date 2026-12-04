@@ -34,12 +34,15 @@ export class FileBrowserPage {
   async upload(fixture: string, as: string) {
     const extension = fixture.split('.').pop()!;
     const uploaded = this.page.waitForResponse((r) => /filebrowser\/+upload/i.test(r.url()));
+    const reloaded = this.page.waitForResponse((r) => /filebrowser\/+browse/i.test(r.url()));
     await this.page.locator('input[type=file].file-input-field').setInputFiles({
       name: as,
       mimeType: MIME[extension] ?? 'application/octet-stream',
       buffer: readFileSync(join(FIXTURES, fixture)),
     });
     expect((await uploaded).status(), 'the upload succeeds').toBe(200);
+    expect((await reloaded).status(), 'the upload-triggered reload succeeds').toBe(200);
+    await expect(this.page.locator('#spinner')).toHaveCount(0);
     // The list shows 25 files per page, so the new file is looked up with the filter.
     await this.filter(as);
     await expect(this.link(as)).toBeVisible();
